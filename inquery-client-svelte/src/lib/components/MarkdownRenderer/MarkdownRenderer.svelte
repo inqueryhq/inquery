@@ -168,32 +168,58 @@
 
 	let { content, class: className = '', dataSourceId, databaseName, schemaName, compact = false }: Props = $props();
 
+	// Code, link addresses, <autolinks>, URLs and e-mail addresses are never
+	// respaced. Each pattern stops at the next delimiter, so a long line
+	// that does not close one is not rescanned from every character.
+	const PROTECTED = new RegExp(
+		[
+			'```[\\s\\S]*?```',
+			'`[^`\\n]*`',
+			'\\]\\([^()\\n]*\\)',
+			'<[^<>\\n]*>',
+			'(?<![\\w+.-])[a-z][a-z0-9+.-]*:\\/\\/\\S+',
+			'(?<![\\w+.-])(?:mailto|tel|data|urn):\\S+',
+			'(?<![\\w.+-])[\\w.+-]+@[\\w-]+(?:\\.[\\w-]+)+'
+		].join('|'),
+		'gi'
+	);
+	// Private-use codepoint: never in model output, so a placeholder cannot
+	// collide with real text.
+	const MASK = '\uE000';
+	const MASKED = /\uE000(\d+)\uE000/g;
+	// **...** on one line, paired left to right; a backslash always takes the
+	// next character with it.
+	const BOLD = /\*\*((?:\\.|[^*\n\\])+?)\*\*/g;
+	// A colon glued to the next word ('Competition:There', '결론:가격'); the word
+	// before it is two letters or more, so 'A:B' and '9:30' stay as written.
+	const GLUED_COLON = /(?<=[A-Za-z\uAC00-\uD7A3)*]{2}):(?=\*{0,2}[A-Za-z\uAC00-\uD7A3])/g;
+
 	/** Normalize LLM markdown quirks for both English and Korean before marked parses. */
 	function normalizeLlmMarkdown(content: string): string {
 		if (!content) return '';
 
-		// `** spaced bold **` → valid CommonMark (marked rejects spaces inside delimiters).
-		let fixed = content.replace(/\*\*[ \t]+([^*\n]*?)[ \t]+\*\*/g, '**$1**');
-		fixed = fixed.replace(/\*\*([^*\n]+?)\*\*/g, (_, inner) => `**${inner.trim()}**`);
+		// Mask code and links rather than splitting on them: a bold span often
+		// wraps inline code, and splitting would separate its two **.
+		const kept: string[] = [];
+		let fixed = content.replace(PROTECTED, (match) => {
+			kept.push(match);
+			return `${MASK}${kept.length - 1}${MASK}`;
+		});
 
-		// Glued neighbors: between**Sports**and**Clothing** → pad each complete bold span.
-		fixed = fixed.replace(/\*\*([^*\n]+?)\*\*/g, (match, _inner, offset, str) => {
-			const before = offset > 0 ? str[offset - 1] : ' ';
-			const after = offset + match.length < str.length ? str[offset + match.length] : ' ';
-			let out = match;
-			if (/[A-Za-z0-9_\uAC00-\uD7A3)]/.test(before)) {
-				out = ' ' + out;
-			}
-			if (/[A-Za-z0-9_\uAC00-\uD7A3]/.test(after)) {
-				out = out + ' ';
-			}
-			return out;
+		// `** spaced bold **` → `**spaced bold**` (marked does not open or close
+		// ** next to a space inside). Pairs are matched from the left, so the
+		// space between two bold spans is never taken for the inside of one.
+		fixed = fixed.replace(BOLD, (whole, inner: string) => {
+			const trimmed = inner.trim();
+			return trimmed ? `**${trimmed}**` : whole;
 		});
 
 		// Colon glued to the next word (Competition:There → Competition: There).
-		fixed = fixed.replace(/:([A-Za-z\uAC00-\uD7A3])/g, ': $1');
+		fixed = fixed.replace(GLUED_COLON, ': ');
 
 		// CommonMark: closing ** directly before CJK suffix particles needs a word boundary.
+		// Bold glued to letters on both sides ('사이**스포츠**와') already renders, and
+		// adding spaces there would change the Korean sentence, so only this case is fixed.
 		fixed = fixed.replace(
 			/\*\*([^*\n]+?)\*\*((?:\uC740|\uB294|\uC774|\uAC00|\uC744|\uB97C|\uC640|\uACFC|\uC758|\uC5D0|\uB3C4|\uB85C|\uC73C\uB85C|\uB9CC|\uBD80\uD130|\uAE4C\uC9C0|\uBCF4\uB2E4|\uCC98\uB7FC))(?=$|[\s.,!?;:)\]}])/gu,
 			'**$1**<!-- -->$2'
@@ -203,7 +229,7 @@
 			'**$1**<!-- -->$2'
 		);
 
-		return fixed;
+		return fixed.replace(MASKED, (_m, i) => kept[Number(i)]);
 	}
 
 	// Synchronous derived HTML

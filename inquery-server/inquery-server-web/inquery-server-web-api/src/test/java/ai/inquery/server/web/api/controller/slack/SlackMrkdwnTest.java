@@ -59,4 +59,30 @@ class SlackMrkdwnTest {
         assertFalse(out.contains("|"));
         assertTrue(out.endsWith("```"));
     }
+
+    @Test
+    void alignsTablesWithKoreanCellsByDisplayWidth() {
+        String md = """
+                | 도시 | 기온 |
+                |---|---|
+                | 서울 | 12.3 |
+                | Jeju-do | 15 |
+                """;
+        assertEquals("```\n도시     기온\n서울     12.3\nJeju-do  15\n```", SlackMrkdwn.convert(md));
+        assertEquals(4, SlackMrkdwn.displayWidth("서울"));
+        assertEquals(5, SlackMrkdwn.displayWidth("Seoul"));
+    }
+
+    @Test
+    void unclosedMarkersOnALongLineStayFast() {
+        String line = "**a ".repeat(12500) + "__b ".repeat(12500) + "~~c ".repeat(12500);
+        long start = System.nanoTime();
+        SlackMrkdwn.convert(line);
+        assertTrue((System.nanoTime() - start) / 1_000_000 < 500);
+    }
+
+    @Test
+    void underscoreBoldBecomesSlackBold() {
+        assertEquals("*a* and *b*", SlackMrkdwn.convert("__a__ and **b**"));
+    }
 }
