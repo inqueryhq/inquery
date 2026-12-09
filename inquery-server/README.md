@@ -1,6 +1,4 @@
 # Internal Collaboration Guidelines
-## API Guidelines
-If you are unsure how to proceed, reference: https://yuque.antfin-inc.com/docs/share/8a5ff21a-6367-4c77-9e3c-1d5ae9570060?# yapi guide
 ## Internationalization Workflow
 * Add new codes in `messages.properties`.
   * Naming convention: `scope.description`, for example `dataSource.sqlAnalysisError`.
